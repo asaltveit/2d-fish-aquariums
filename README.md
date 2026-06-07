@@ -1,13 +1,22 @@
 # 2D Fish Aquarium
 
-A multi-agent 2D aquarium system. Each aquarium is managed by a Claude LLM agent that autonomously picks a biome, researches real fish species, and populates the tank with procedurally animated 2D fish.
+A multi-agent 2D aquarium system. Each aquarium is managed by a Claude LLM agent that autonomously picks a biome, researches real fish species, populates the tank, and keeps the fish alive by feeding them on schedule.
 
 ## How it works
 
 1. The server starts the **fish-researcher** Apify actor as a local HTTP subprocess.
 2. One **Claude agent** per aquarium calls the researcher to look up species data (morphology, locomotion, colors), then adds fish to its tank.
-3. Fish are drawn on an HTML5 Canvas from the researcher data — body shape, fin geometry, and colors are all derived from the species. Tail wag speed and body undulation match the fish's locomotion type.
-4. Agents periodically trigger behaviors (feeding, startle, zone changes).
+3. Fish are drawn on an HTML5 Canvas — body shape, fin geometry, and colors are all derived from the species data. Tail wag speed and body undulation match the fish's locomotion type.
+4. Agents tick every 12–22 seconds. Each tick they **check hunger states** and drop food near hungry fish. Feeding a full fish kills it; starving a fish also kills it.
+
+### Hunger system
+
+Every fish has a feeding cycle. `describe_scene` reports each fish's status:
+
+- `HUNGRY — feed within Xs` → agent must call `feed_fish(x_fraction)` near that fish's position
+- `FULL — do NOT feed for Xs` → feeding now is fatal
+
+Warm-colored fish have short cycles (~100 s); darker/deep-sea fish have longer cycles (~280 s). Food drops at a horizontal position and only reaches fish within ±18% of that x coordinate.
 
 ## Prerequisites
 
@@ -20,17 +29,17 @@ A multi-agent 2D aquarium system. Each aquarium is managed by a Claude LLM agent
 
 ```bash
 pip3 install -r aquarium-backend/requirements.txt
-pip3 install -r "fish-researcher/requirements copy.txt"
+pip3 install -r fish-researcher/requirements.txt
 ```
 
 ### 2. Set your API key
 
 ```bash
 cp .env.example .env
-# Edit .env and replace the placeholder with your real key
+# Edit .env and fill in your key
 ```
 
-Or just export it directly:
+Or export it directly:
 
 ```bash
 export ANTHROPIC_API_KEY=sk-ant-...
@@ -41,8 +50,6 @@ export ANTHROPIC_API_KEY=sk-ant-...
 ```bash
 cd aquarium-backend && PYTHONPATH=. uvicorn main:app --port 8000
 ```
-
-> **Must be run from the `aquarium-backend/` directory** — uvicorn needs `main.py` on the Python path.
 
 Open **http://localhost:8000** in your browser.
 
@@ -74,11 +81,13 @@ Environment variables (set before running uvicorn):
 ├── aquarium-backend/       Python FastAPI server + Claude agents
 │   ├── main.py             Server entry point, subprocess launcher
 │   ├── agent.py            One Claude agent per aquarium
-│   ├── tools.py            Agent tools: research_species, add_fish, set_fish_behavior
-│   ├── ws_protocol.py      Maps researcher JSON → 2D render spec
-│   └── models.py           Pydantic state models
+│   ├── tools.py            Agent tools: research_species, add_fish, feed_fish,
+│   │                         set_fish_behavior, describe_scene, set_theme
+│   ├── ws_protocol.py      Maps researcher JSON → 2D render spec; food/fed/death events
+│   └── models.py           Pydantic state models (fish hunger, alive status)
 └── aquarium-frontend/      Browser canvas app (no build step)
     ├── index.html
+    ├── species-showcase.html
     └── js/
         ├── fish-renderer.js    Procedural fish drawing
         ├── fish-animator.js    Swim / stationary / action state machine
@@ -86,10 +95,11 @@ Environment variables (set before running uvicorn):
         └── aquarium-grid.js    Multi-canvas grid layout
 ```
 
-## Debug
+## Endpoints
 
-The `/api/state` endpoint shows the current aquarium state as JSON:
-
-```
-http://localhost:8000/api/state
-```
+| Path | Description |
+|---|---|
+| `/` | Main aquarium grid |
+| `/showcase` | Species showcase — browse all researched fish |
+| `/api/state` | Current aquarium state as JSON (debug) |
+| `/ws/{aquarium_id}` | WebSocket — live fish events |

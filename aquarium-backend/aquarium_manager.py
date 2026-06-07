@@ -2,6 +2,7 @@
 from __future__ import annotations
 import asyncio
 import logging
+import random
 import time
 from typing import Callable
 
@@ -9,6 +10,18 @@ from models import AquariumState
 from agent import AquariumAgent
 from researcher_client import ResearcherClient
 from ws_protocol import msg_fish_died
+
+_BIOMES = [
+    "tropical coral reef",
+    "deep sea",
+    "open ocean",
+    "freshwater lake",
+    "kelp forest",
+    "arctic",
+    "mangrove",
+    "river",
+    "tropical freshwater",
+]
 
 log = logging.getLogger(__name__)
 
@@ -40,8 +53,11 @@ class AquariumManager:
             except Exception:
                 log.debug("Broadcast failed for %s", aquarium_id)
 
-    def start_agents(self) -> None:
+    def start_agents(self, shared_biome: str | None = None) -> None:
         asyncio.create_task(self._hunger_monitor(), name="hunger-monitor")
+
+        biome = shared_biome or random.choice(_BIOMES)
+        log.info("All aquariums will use biome: %s", biome)
 
         for aq_id, state in self.states.items():
             if aq_id in self._tasks and not self._tasks[aq_id].done():
@@ -50,10 +66,10 @@ class AquariumManager:
             async def _broadcast(msg, _id=aq_id):
                 await self.broadcast(_id, msg)
 
-            agent = AquariumAgent(state, self._researcher, _broadcast)
+            agent = AquariumAgent(state, self._researcher, _broadcast, assigned_biome=biome)
             task  = asyncio.create_task(agent.run(), name=f"agent-{aq_id}")
             self._tasks[aq_id] = task
-            log.info("Started agent for %s", aq_id)
+            log.info("Started agent for %s (biome=%s)", aq_id, biome)
 
     async def _hunger_monitor(self) -> None:
         """Remove fish that have starved, broadcast fish_died."""

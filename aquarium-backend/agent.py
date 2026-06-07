@@ -30,12 +30,13 @@ Every fish has a hunger timer shown in describe_scene. You MUST feed fish on tim
 2. Occasionally trigger behaviors (startle, zone changes) when all fish are well-fed
 """
 
-_SETUP_PROMPT = """\
-Initialize your aquarium:
-1. Call set_theme first (pick a distinctive biome).
-2. Research 3-5 species suited to that biome.
-3. Add them with appropriate zones.
-4. Call describe_scene to confirm.
+_SETUP_PROMPT_TEMPLATE = """\
+Initialize your aquarium. The biome has already been set to "{biome}".
+1. Research 3-5 species that authentically live in a {biome} — pick ones with visual variety \
+(different sizes, colors, locomotion styles).
+2. Add them with ecologically correct zones (surface/mid/deep/bottom).
+3. Call describe_scene to confirm.
+Do NOT call set_theme — it is already set.
 """
 
 _BEHAVIOR_PROMPT = """\
@@ -48,11 +49,13 @@ Call describe_scene first to check hunger states.
 
 class AquariumAgent:
     def __init__(self, state: AquariumState, researcher: ResearcherClient,
-                 broadcast_fn, model: str = "claude-haiku-4-5-20251001") -> None:
-        self._state    = state
-        self._tools    = AquariumTools(state, researcher, broadcast_fn)
-        self._client   = anthropic.AsyncAnthropic()
-        self._model    = model
+                 broadcast_fn, model: str = "claude-haiku-4-5-20251001",
+                 assigned_biome: str = "") -> None:
+        self._state         = state
+        self._tools         = AquariumTools(state, researcher, broadcast_fn)
+        self._client        = anthropic.AsyncAnthropic()
+        self._model         = model
+        self._assigned_biome = assigned_biome
         self._messages: list[dict] = []
 
     async def run(self) -> None:
@@ -70,9 +73,16 @@ class AquariumAgent:
             self._state.agent_running = False
 
     async def _setup_phase(self) -> None:
-        log.info("Agent %s: starting setup", self._state.aquarium_id)
+        log.info("Agent %s: starting setup (biome=%s)", self._state.aquarium_id, self._assigned_biome)
         self._messages = []
-        await self._run_tool_loop(_SETUP_PROMPT, max_tool_rounds=14)
+        # Apply the shared biome immediately so the background is set before any fish arrive
+        if self._assigned_biome:
+            theme = self._assigned_biome.title()
+            await self._tools.set_aquarium_theme(theme, self._assigned_biome)
+            setup_prompt = _SETUP_PROMPT_TEMPLATE.format(biome=self._assigned_biome)
+        else:
+            setup_prompt = _SETUP_PROMPT_TEMPLATE.format(biome="a suitable biome of your choice")
+        await self._run_tool_loop(setup_prompt, max_tool_rounds=14)
         log.info("Agent %s setup complete; fish count=%d",
                  self._state.aquarium_id, len(self._state.fish))
 
