@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>2D Aquarium — Agent Controlled</title>
+  <link rel="stylesheet" href="/css/aquarium.css">
+</head>
+<body>
+  <header>
+    <div class="status-dot" id="status-dot"></div>
+    <h1>2D Aquarium</h1>
+    <span id="header-info" style="font-size:0.75rem;color:#5a8aaa;margin-left:auto;"></span>
+  </header>
+  <div id="grid"></div>
+
+  <script type="module">
+    import { AquariumGrid } from '/js/aquarium-grid.js';
+
+    const params = new URLSearchParams(location.search);
+    const count  = parseInt(params.get('aquariums') || '4', 10);
+
+    document.getElementById('header-info').textContent =
+      `${count} aquarium${count !== 1 ? 's' : ''} · agent-controlled`;
+
+    const grid = new AquariumGrid(document.getElementById('grid'), count);
+    grid.init();
+  </script>
+</body>
+</html>

@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Species Showcase — Salmon · Goldfish · Clownfish</title>
+  <link rel="stylesheet" href="/css/aquarium.css">
+  <style>
+    .showcase-wrap {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 16px 12px 24px;
+    }
+    .showcase-title {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      font-size: 0.80rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: rgba(140,200,230,0.65);
+      margin-bottom: 10px;
+    }
+    .canvas-frame {
+      position: relative;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid rgba(80,140,200,0.25);
+      box-shadow: 0 8px 40px rgba(0,0,0,0.75), inset 0 0 60px rgba(0,20,60,0.4);
+    }
+    canvas {
+      display: block;
+      width: 100%;
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 28px;
+      margin-top: 14px;
+      font-size: 0.76rem;
+      color: rgba(160,200,220,0.70);
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      letter-spacing: 0.03em;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .legend-dot {
+      width: 9px; height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .legend-name { font-weight: 600; color: rgba(200,230,245,0.85); }
+    .legend-note { color: rgba(120,170,200,0.60); }
+
+    .interaction-note {
+      margin-top: 12px;
+      font-size: 0.70rem;
+      color: rgba(100,150,180,0.55);
+      letter-spacing: 0.04em;
+      font-style: italic;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="status-dot"></div>
+    <h1>2D Aquarium</h1>
+    <span style="font-size:0.75rem;color:#5a8aaa;margin-left:auto;">species showcase</span>
+  </header>
+
+  <div class="showcase-wrap">
+    <p class="showcase-title">Atlantic Salmon &nbsp;·&nbsp; Goldfish &nbsp;·&nbsp; Ocellaris Clownfish</p>
+
+    <div class="canvas-frame">
+      <canvas id="showcase-canvas"></canvas>
+    </div>
+
+    <div class="legend">
+      <div class="legend-item">
+        <div class="legend-dot" style="background:#7a9098;box-shadow:0 0 5px #7a909880"></div>
+        <span class="legend-name">Atlantic Salmon</span>
+        <span class="legend-note">— subcarangiform &middot; silver-spotted &middot; predator (chases smaller fish)</span>
+      </div>
+      <div class="legend-item">
+        <div class="legend-dot" style="background:#d49010;box-shadow:0 0 5px #d4901080"></div>
+        <span class="legend-name">Goldfish</span>
+        <span class="legend-note">— subcarangiform &middot; deep-bodied &middot; peaceful grazer</span>
+      </div>
+      <div class="legend-item">
+        <div class="legend-dot" style="background:#d44a0a;box-shadow:0 0 5px #d44a0a80"></div>
+        <span class="legend-name">Ocellaris Clownfish</span>
+        <span class="legend-note">— white-banded &middot; territorial near anemone &middot; defends against intruders</span>
+      </div>
+    </div>
+
+    <p class="interaction-note">
+      Salmon will lunge at nearby fish &middot; Clownfish defend their anemone territory &middot; Goldfish graze and occasionally feed
+    </p>
+  </div>
+
+  <script type="module">
+    import { SpeciesShowcase } from '/js/species-showcase.js';
+    const canvas   = document.getElementById('showcase-canvas');
+    const showcase = new SpeciesShowcase(canvas);
+    showcase.init();
+  </script>
+</body>
+</html>
