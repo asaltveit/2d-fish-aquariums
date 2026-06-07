@@ -3,10 +3,15 @@ from __future__ import annotations
 import json
 import random
 import time
+import uuid
 from typing import TYPE_CHECKING, Any
 
 from models import AquariumState, FishState
-from ws_protocol import build_render_spec, msg_fish_add, msg_fish_action, biome_background, msg_aquarium_init
+from ws_protocol import (
+    build_render_spec, biome_background,
+    msg_aquarium_init, msg_fish_add, msg_fish_action,
+    msg_food_drop, msg_fish_fed, msg_fish_died,
+)
 
 if TYPE_CHECKING:
     from researcher_client import ResearcherClient
@@ -17,6 +22,8 @@ _ZONE_Y: dict[str, tuple[float, float]] = {
     "deep":    (0.55, 0.80),
     "bottom":  (0.75, 0.92),
 }
+
+_FOOD_REACH = 0.18   # horizontal fraction within which a fish can eat dropped food
 
 TOOL_DEFINITIONS = [
     {
@@ -50,6 +57,26 @@ TOOL_DEFINITIONS = [
         },
     },
     {
+        "name": "feed_fish",
+        "description": (
+            "Drop food at a horizontal position along the top of the aquarium. "
+            "Fish within ±18% of that x position will eat it — IF they are hungry. "
+            "WARNING: feeding a FULL fish (just fed) kills it. "
+            "Returns which fish ate and their updated hunger status."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "x_fraction": {
+                    "type": "number",
+                    "description": "Horizontal drop position: 0.0=left edge, 1.0=right edge. "
+                                   "Match this to a hungry fish's x position from describe_scene.",
+                }
+            },
+            "required": ["x_fraction"],
+        },
+    },
+    {
         "name": "set_fish_behavior",
         "description": "Trigger a behavior/animation for one or more fish.",
         "input_schema": {
@@ -65,7 +92,10 @@ TOOL_DEFINITIONS = [
     },
     {
         "name": "describe_scene",
-        "description": "Get current aquarium state: fish present, zones, active behaviors.",
+        "description": (
+            "Get current aquarium state: fish present, zones, positions, and HUNGER STATUS. "
+            "Always call this first each tick to check which fish need feeding."
+        ),
         "input_schema": {"type": "object", "properties": {}},
     },
     {
@@ -85,7 +115,7 @@ TOOL_DEFINITIONS = [
 
 class AquariumTools:
     def __init__(self, state: AquariumState, researcher, broadcast_fn) -> None:
-        self._state    = state
+        self._state      = state
         self._researcher = researcher
         self._broadcast  = broadcast_fn
 
@@ -98,6 +128,8 @@ class AquariumTools:
                 tool_input.get("count", 1),
                 tool_input.get("zone", "mid"),
             )
+        if tool_name == "feed_fish":
+            return await self._feed_fish(float(tool_input["x_fraction"]))
         if tool_name == "set_fish_behavior":
             return await self._set_fish_behavior(
                 tool_input["fish_id"],
@@ -128,6 +160,10 @@ class AquariumTools:
         species_name = (species_data.get("species") or {}).get("scientific_name", "unknown")
         common_name  = (species_data.get("species") or {}).get("common_name", species_name)
 
+        hunger_interval = render_spec.get("hunger_interval", 160.0)
+        full_fraction   = render_spec.get("full_fraction", 0.35)
+        now             = time.time()
+
         added_ids = []
         y_min, y_max = _ZONE_Y[zone]
         for _ in range(count):
@@ -138,6 +174,9 @@ class AquariumTools:
                 x=random.uniform(0.1, 0.9),
                 y=random.uniform(y_min, y_max),
                 zone=zone,
+                hunger_interval=hunger_interval,
+                full_fraction=full_fraction,
+                fed_at=now,
             )
             self._state.fish[fish.fish_id] = fish
             await self._broadcast(msg_fish_add(
@@ -146,7 +185,66 @@ class AquariumTools:
             ))
             added_ids.append(fish.fish_id)
 
-        return json.dumps({"added_fish_ids": added_ids, "species": common_name, "zone": zone})
+        return json.dumps({"added_fish_ids": added_ids, "species": common_name, "zone": zone,
+                           "hunger_interval_s": hunger_interval})
+
+    async def _feed_fish(self, x_fraction: float) -> str:
+        x_fraction = max(0.0, min(1.0, x_fraction))
+        food_id    = str(uuid.uuid4())[:8]
+        now        = time.time()
+
+        await self._broadcast(msg_food_drop(self._state.aquarium_id, food_id, x_fraction))
+
+        results = []
+        to_remove: list[str] = []
+
+        for fish in list(self._state.fish.values()):
+            if not fish.alive:
+                continue
+            if fish.zone == "bottom":
+                continue
+            if abs(fish.x - x_fraction) > _FOOD_REACH:
+                continue
+
+            full_until  = fish.fed_at + fish.hunger_interval * fish.full_fraction
+            must_eat_by = fish.fed_at + fish.hunger_interval
+
+            if now < full_until:
+                secs_full = round(full_until - now)
+                fish.alive = False
+                to_remove.append(fish.fish_id)
+                await self._broadcast(msg_fish_died(
+                    self._state.aquarium_id, fish.fish_id, "overfed"
+                ))
+                results.append({
+                    "fish_id": fish.fish_id,
+                    "species": fish.common_name,
+                    "outcome": f"DIED (overfed — was full for another {secs_full}s)",
+                })
+            else:
+                fish.fed_at = now
+                await self._broadcast(msg_fish_fed(self._state.aquarium_id, fish.fish_id))
+                await self._broadcast(msg_fish_action(
+                    self._state.aquarium_id, fish.fish_id, "feeding_bite", 2500
+                ))
+                results.append({
+                    "fish_id": fish.fish_id,
+                    "species": fish.common_name,
+                    "outcome": "fed",
+                    "next_hungry_in_s": round(fish.hunger_interval * fish.full_fraction),
+                })
+
+        for fid in to_remove:
+            self._state.fish.pop(fid, None)
+
+        if not results:
+            return json.dumps({
+                "food_id": food_id,
+                "x_fraction": x_fraction,
+                "ate": [],
+                "note": "No fish were near that position (range ±0.18). Check fish x positions via describe_scene.",
+            })
+        return json.dumps({"food_id": food_id, "x_fraction": x_fraction, "ate": results})
 
     async def _set_fish_behavior(self, fish_id: str, action: str, duration_s: float, target_zone) -> str:
         duration_ms = int(duration_s * 1000)
@@ -182,6 +280,7 @@ class AquariumTools:
         ]
 
     def _describe_scene(self) -> str:
+        now = time.time()
         if not self._state.fish:
             return (
                 f"Aquarium '{self._state.aquarium_id}' — biome: {self._state.biome or 'not set'}. "
@@ -192,9 +291,23 @@ class AquariumTools:
             f"{len(self._state.fish)} fish:"
         ]
         for fish in self._state.fish.values():
+            full_until  = fish.fed_at + fish.hunger_interval * fish.full_fraction
+            must_eat_by = fish.fed_at + fish.hunger_interval
+
+            if now < full_until:
+                secs = round(full_until - now)
+                hunger_str = f"FULL — do NOT feed for {secs}s (feeding kills)"
+            elif now < must_eat_by:
+                secs = round(must_eat_by - now)
+                urgency = "⚠ URGENT" if secs < 30 else "HUNGRY"
+                hunger_str = f"{urgency} — feed within {secs}s or it dies"
+            else:
+                hunger_str = "STARVING (overdue — should have been caught by monitor)"
+
             lines.append(
-                f"  * {fish.common_name} ({fish.species_name}) [id={fish.fish_id}] "
-                f"zone={fish.zone}, action={fish.current_action}"
+                f"  * {fish.common_name} [id={fish.fish_id}] "
+                f"zone={fish.zone}, x={fish.x:.2f}, {hunger_str}, "
+                f"interval={round(fish.hunger_interval)}s"
             )
         return "\n".join(lines)
 

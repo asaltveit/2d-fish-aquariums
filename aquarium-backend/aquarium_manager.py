@@ -2,13 +2,17 @@
 from __future__ import annotations
 import asyncio
 import logging
+import time
 from typing import Callable
 
 from models import AquariumState
 from agent import AquariumAgent
 from researcher_client import ResearcherClient
+from ws_protocol import msg_fish_died
 
 log = logging.getLogger(__name__)
+
+_HUNGER_CHECK_INTERVAL = 3   # seconds between starvation checks
 
 
 class AquariumManager:
@@ -37,6 +41,8 @@ class AquariumManager:
                 log.debug("Broadcast failed for %s", aquarium_id)
 
     def start_agents(self) -> None:
+        asyncio.create_task(self._hunger_monitor(), name="hunger-monitor")
+
         for aq_id, state in self.states.items():
             if aq_id in self._tasks and not self._tasks[aq_id].done():
                 continue
@@ -48,6 +54,25 @@ class AquariumManager:
             task  = asyncio.create_task(agent.run(), name=f"agent-{aq_id}")
             self._tasks[aq_id] = task
             log.info("Started agent for %s", aq_id)
+
+    async def _hunger_monitor(self) -> None:
+        """Remove fish that have starved, broadcast fish_died."""
+        while True:
+            await asyncio.sleep(_HUNGER_CHECK_INTERVAL)
+            now = time.time()
+            for aq_id, state in self.states.items():
+                dead: list[str] = []
+                for fish_id, fish in list(state.fish.items()):
+                    if not fish.alive:
+                        dead.append(fish_id)
+                        continue
+                    if now > fish.fed_at + fish.hunger_interval:
+                        fish.alive = False
+                        dead.append(fish_id)
+                        await self.broadcast(aq_id, msg_fish_died(aq_id, fish_id, "starved"))
+                        log.info("Fish %s (%s) starved in %s", fish_id, fish.common_name, aq_id)
+                for fish_id in dead:
+                    state.fish.pop(fish_id, None)
 
     def aquarium_ids(self) -> list[str]:
         return list(self.states.keys())

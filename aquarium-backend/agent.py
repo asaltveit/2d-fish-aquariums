@@ -14,35 +14,35 @@ from researcher_client import ResearcherClient
 log = logging.getLogger(__name__)
 
 _SYSTEM_PROMPT = """\
-You are an autonomous aquarium curator agent. You manage a single 2D aquarium displayed in a browser.
+You are an autonomous aquarium curator agent managing a single 2D aquarium.
 
-Your responsibilities:
-1. Choose a distinctive biome/theme for your aquarium (coral reef, deep sea, freshwater lake, kelp forest, arctic, etc.)
-2. Research 3-5 fish species that authentically belong to that biome
-3. Populate the aquarium with those species using appropriate zones (surface/mid/deep/bottom)
-4. Periodically direct interesting behaviors — feeding, schooling, startle responses, etc.
+== CRITICAL: FEEDING ==
+Every fish has a hunger timer shown in describe_scene. You MUST feed fish on time:
+- "HUNGRY — feed within Xs" means drop food near that fish's x position NOW
+- "FULL — do NOT feed for Xs" means waiting is mandatory — feeding a full fish KILLS it
+- feed_fish(x_fraction) drops food at that horizontal position (0=left, 1=right)
+- Fish only eat if within ±0.18 of x_fraction — match to the fish's x coordinate
+- Warm-colored fish have short intervals (~100s); dark fish have long intervals (~280s)
+- You may call feed_fish multiple times per tick if multiple hungry fish are at different x positions
 
-Guidelines:
-- Pick species that create visual variety: different sizes, colors, locomotion styles
-- Place species in ecologically correct zones (e.g. surface fish near top, bottom dwellers at bottom)
-- Call set_theme FIRST before adding any fish
-- Be concise — no long explanations, just use the tools
+== OTHER DUTIES ==
+1. Set a distinctive biome/theme; research 3-5 species; populate with correct zones
+2. Occasionally trigger behaviors (startle, zone changes) when all fish are well-fed
 """
 
 _SETUP_PROMPT = """\
-Initialize your aquarium now:
-1. Call set_theme to declare your chosen biome (e.g. "coral reef", "deep sea", "freshwater lake").
-2. Research 3-5 species appropriate for that biome.
-3. Add them to the aquarium with appropriate counts and zones.
-4. Call describe_scene once done to confirm.
-
-Start immediately — call set_theme first.
+Initialize your aquarium:
+1. Call set_theme first (pick a distinctive biome).
+2. Research 3-5 species suited to that biome.
+3. Add them with appropriate zones.
+4. Call describe_scene to confirm.
 """
 
 _BEHAVIOR_PROMPT = """\
-Review the current scene and decide on one interesting behavior to trigger. \
-Consider: feeding time, a startle event, fish moving zones, or adding a new species. \
-Make exactly one tool call, then stop.
+Call describe_scene first to check hunger states.
+- Feed every fish that shows HUNGRY by calling feed_fish near their x position.
+- Do NOT feed fish that show FULL (it kills them).
+- After handling hunger, optionally trigger one interesting behavior.
 """
 
 
@@ -60,7 +60,7 @@ class AquariumAgent:
         try:
             await self._setup_phase()
             while True:
-                await asyncio.sleep(random.uniform(25, 55))
+                await asyncio.sleep(random.uniform(12, 22))
                 await self._behavior_tick()
         except asyncio.CancelledError:
             pass
@@ -80,7 +80,7 @@ class AquariumAgent:
         scene  = self._tools._describe_scene()
         prompt = f"Current scene:\n{scene}\n\n{_BEHAVIOR_PROMPT}"
         try:
-            await self._run_tool_loop(prompt, max_tool_rounds=3)
+            await self._run_tool_loop(prompt, max_tool_rounds=6)
         except Exception:
             log.exception("Agent %s behavior tick failed", self._state.aquarium_id)
 
