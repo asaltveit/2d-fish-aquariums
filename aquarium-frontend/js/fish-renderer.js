@@ -13,7 +13,7 @@ import { hexAlpha, darken } from './color-utils.js';
 export class FishRenderer {
   constructor(spec) { this.spec = spec; }
 
-  draw(ctx, anim) {
+  draw(ctx, anim, hungerLevel = 0) {
     const s = this.spec;
     const L = s.body_length_px;
     const H = L * s.body_depth_ratio;
@@ -56,6 +56,28 @@ export class FishRenderer {
     if (s.iridescent) this._drawIridescence(ctx, s, L, H);
     if (s.pattern && s.pattern !== 'none') this._drawPattern(ctx, s, L, H);
     this._drawEye(ctx, s, L, H, anim.mouthOpen || 0);
+
+    // Hunger overlay: desaturate + darken as fish approaches starvation
+    if (hungerLevel > 0.45) {
+      const intensity = (hungerLevel - 0.45) / 0.55;
+      ctx.save();
+      ctx.beginPath();
+      this._bodyPath(ctx, s, L, H, new Array(6).fill(0), 0);
+      ctx.fillStyle = `rgba(20,20,30,${intensity * 0.38})`;
+      ctx.fill();
+      ctx.restore();
+      // Urgent pulse for critically hungry fish
+      if (hungerLevel > 0.82) {
+        const pulse = 0.5 + 0.5 * Math.sin(Date.now() * 0.008);
+        ctx.save();
+        ctx.beginPath();
+        this._bodyPath(ctx, s, L, H, new Array(6).fill(0), 0);
+        ctx.strokeStyle = `rgba(255,80,20,${pulse * 0.6})`;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
 
     ctx.restore();
   }
